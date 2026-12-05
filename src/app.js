@@ -1,9 +1,9 @@
-import { viewItems, viewCatalog, openCustomViewDialog } from './custom-views.js';
+import { viewItems, viewCatalog, customView, championshipView, openCustomViewDialog } from './custom-views.js';
 import { renderClubCard } from './club-card.js';
 import { competitionContext, enrichTeamFavorite, favoriteTitle } from './team-label.js';
 import { favoriteCommittees, favoriteMatches, favoriteTeams } from './favorite-view.js';
 import { calendarTeams, initialMonth, monthCells, monthLabel, renderMonth, shiftMonth, fitMonthGrid } from './calendar.js';
-import { collectClubs, matchIsFavorite } from './clubs.js';
+import { collectClubs, clubInfo, matchIsFavorite } from './clubs.js';
 import { renderMatchCard } from './match-card.js';
 import { matchICSUID } from './ics-export.js';
 import { filterSchedule, isPlayedMatch } from './schedule-filters.js';
@@ -17,6 +17,8 @@ const $=s=>document.querySelector(s);
 const read=(k,f)=>{try{return JSON.parse(localStorage.getItem(k))??f}catch{return f}};
 const write=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
 let prefs=read('vl-prefs',{committee:'',group:'',favorites:[]});
+// In sviluppo parti sempre dal comitato usato per le prove locali.
+if(import.meta.env.DEV && prefs.committee!=='03008') Object.assign(prefs,{committee:'03008',championship:'',group:''});
 if(!Array.isArray(prefs.favorites))prefs.favorites=[];
 prefs.views=Array.isArray(prefs.views)?prefs.views.filter(view=>view&&typeof view.id==='string'&&typeof view.title==='string').map(view=>({...view,items:viewItems(view.items)})):[];
 let tab='calendar',filter='all',query='',date=localDate(),groups=[],record=null,loading=false,request=0,controller;
@@ -42,7 +44,7 @@ function updateNavigation(){
  document.querySelectorAll('nav [data-tab]').forEach(button=>{button.classList.toggle('active',button.dataset.tab===current);button.setAttribute('aria-current',button.dataset.tab===current?'page':'false')});
 }
 function renderCustomNavigation(){
- $('#custom-views').innerHTML=prefs.views.map(view=>`<button data-tab="${e(`view:${view.id}`)}" title="${e(view.title)}"><span aria-hidden="true">▦</span><span class="nav-label">${e(view.title)}</span></button>`).join('');
+ $('#custom-views').innerHTML=prefs.views.map(view=>view.kind==='championship'?`<div class="championship-shortcut"><button data-open-championship="${e(view.id)}" title="${e(view.title)}"><span aria-hidden="true">▦</span><span class="nav-label">${e(view.title)}</span></button><button class="shortcut-edit" data-edit-championship="${e(view.id)}" aria-label="Modifica ${e(view.title)}" title="Modifica vista">⋯</button></div>`:`<button data-tab="${e(`view:${view.id}`)}" title="${e(view.title)}"><span aria-hidden="true">▦</span><span class="nav-label">${e(view.title)}</span></button>`).join('');
  updateNavigation();
 }
 function editCustomView(view=null,{emptySelection=false}={}){
@@ -52,22 +54,54 @@ function editCustomView(view=null,{emptySelection=false}={}){
   const {loadExportRecords}=await import('./export-data.js');
   const result=await loadExportRecords({source:dataSource,committees:committeeList.filter(item=>item.id===committee),cached:cachedScheduleRecords(),signal});
   return {items:viewCatalog(result.records),issues:result.issues};
- },onSave:saved=>{
+ },loadGroups:async(committee,signal)=>{
+  try { const rec=await dataSource.get('groups',{committee,signal}); if(!signal.aborted)write(cacheKey('groups',committee),rec); return rec.json.data||[]; }
+  catch(error){if(signal.aborted)throw error;return read(cacheKey('groups',committee),null)?.json?.data||[];}
+ },onDelete:view?()=>deleteCustomView(view):null,onSave:saved=>{
   const previous=prefs.views;
   prefs.views=view?prefs.views.map(item=>item.id===view.id?saved:item):[...prefs.views,saved];
   if(!savePrefs()){prefs.views=previous;throw new Error('Memoria locale piena: impossibile salvare la vista.');}
-  renderCustomNavigation();switchTab(`view:${saved.id}`);
+  renderCustomNavigation();if(saved.kind==='championship')openChampionshipView(saved);else switchTab(`view:${saved.id}`);
  }});
 }
-$('#save-custom-view').onclick=()=>editCustomView();
+function quickSaveView({items, committee, group, championship, title}) {
+ const dialog=document.createElement('dialog');
+ dialog.innerHTML=`<form><h2>Salva come vista</h2><label class="view-name">Nome<input name="name" required maxlength="80" value="${e(title)}"></label><p data-error role="alert" hidden></p><div class="export-actions"><button type="button" data-cancel>Annulla</button><button type="submit" class="action-add">Salva vista</button></div></form>`;
+ dialog.querySelector('[data-cancel]').onclick=()=>dialog.close();
+ dialog.querySelector('form').onsubmit=event=>{
+  event.preventDefault();
+  try{
+   const name=dialog.querySelector('[name=name]').value;
+   const saved=group?championshipView(name,committee,championship,group):customView(name,items);
+   const previous=prefs.views;prefs.views=[...prefs.views,saved];
+   if(!savePrefs()){prefs.views=previous;throw new Error('Memoria locale piena: impossibile salvare la vista.');}
+   renderCustomNavigation();dialog.close();
+  }catch(error){const el=dialog.querySelector('[data-error]');el.textContent=error.message;el.hidden=false}
+ };
+ dialog.addEventListener('close',()=>dialog.remove(),{once:true});document.body.append(dialog);dialog.showModal();dialog.querySelector('[name=name]').select();
+}
+function saveGroupView(committee,id,fallback=''){
+ const known=(committee===prefs.committee?groups:read(cacheKey('groups',committee),null)?.json?.data||[]).find(item=>String(item.id)===String(id));
+ const info=groupInfo(known||{title:fallback||`Girone ${id}`});
+ quickSaveView({committee,group:String(id),championship:info.championshipId,title:known?`${info.championshipTitle} · ${info.groupTitle}`:fallback||`Girone ${id}`});
+}
+function currentViewTarget(){
+ if(tab==='favorite-detail'&&selectedFavorite)return {items:[selectedFavorite],title:selectedFavorite.title};
+ if(tab==='calendar'&&teamFilter.startsWith('id:')&&record){const team=calendarTeams(scheduleMatches([record])).find(item=>item.id===teamFilter);if(team)return {items:[{type:'team',id:team.id.slice(3),title:team.title,committee:prefs.committee}],title:team.title};}
+ if((tab==='calendar'||tab==='standings')&&prefs.group)return {group:prefs.group,committee:prefs.committee};
+ return null;
+}
+$('#save-current-view').onclick=()=>{const target=currentViewTarget();if(!target)return;if(target.group)saveGroupView(target.committee,target.group);else quickSaveView(target)};
+$('#save-custom-view').onclick=()=>{const items=[...exportSelection.values()];quickSaveView({items,title:items.length===1?items[0].title:'La mia vista'});};
 $('#create-custom-view').onclick=()=>editCustomView(null,{emptySelection:true});
 $('#edit-custom-view').onclick=()=>{const view=activeCustomView();if(view)editCustomView(view)};
-$('#delete-custom-view').onclick=()=>{
- const view=activeCustomView();if(!view)return;
+function deleteCustomView(view){
+ if(!view)return;
  const previous=prefs.views;prefs.views=prefs.views.filter(item=>item.id!==view.id);
  if(!savePrefs()){prefs.views=previous;message('Impossibile eliminare la vista dalla memoria locale.');return;}
  renderCustomNavigation();switchTab('favorites');
-};
+}
+$('#delete-custom-view').onclick=()=>deleteCustomView(activeCustomView());
 function setConnection(){$('#connection').textContent=navigator.onLine?'Online':'Offline';$('#connection').classList.toggle('offline',!navigator.onLine)}
 
 function updateGroups(){
@@ -115,7 +149,7 @@ async function loadSchedule(signal,seq){
 
 async function load(){
  controller?.abort();controller=new AbortController();const signal=controller.signal,seq=++request;loading=false;$('#refresh').disabled=false;
- record=null;message('');$('#selection-tools').hidden=true;
+ record=null;message('');$('#selection-tools').hidden=true;$('#save-current-view').hidden=!currentViewTarget();
  $('#content').dataset.view=tab.startsWith('view:')?'custom-view':tab;
  $('#custom-view-actions').hidden=!activeCustomView();
  $('.toolbar').hidden=!isScheduleView();
@@ -181,6 +215,7 @@ function render(){
  $('#fav-count').textContent=prefs.favorites.length;
  $('#hide-played-wrap').hidden=!isScheduleView();
  $('#hide-played').checked=hidePlayed;
+ $('#save-current-view').hidden=!currentViewTarget();
  const exportable=isScheduleView();
  $('#view-export').hidden=!exportable;
  $('#calendar-tools').hidden=!isScheduleView()||!record;
@@ -274,6 +309,13 @@ function groupHeading(id,title){
  return `<div class="group-heading"><div><span class="championship-name">${e(info.championshipTitle)}</span><strong>${e(info.groupTitle)}</strong></div>${star('group',id,`${info.championshipTitle} - ${info.groupTitle}`)}</div>`;
 }
 function bindCards(){
+ document.querySelectorAll('[data-match-view]').forEach(select=>select.onchange=()=>{
+  const game=calendarMatches.get(select.dataset.matchView), choice=select.value;select.value='';if(!game||!choice)return;
+  if(choice==='group'){saveGroupView(game.committeeId,game.groupId,game.groupTitle);return}
+  const team=choice.endsWith('0')?game.team1:game.team2;
+  const item=choice.startsWith('club')?clubInfo(team):team;
+  if(item?.id)quickSaveView({items:[{...item,type:choice.startsWith('club')?'club':'team',id:String(item.id),committee:game.committeeId}],title:item.title});
+ });
  document.querySelectorAll('[data-match-calendar]').forEach(button=>button.onclick=async()=>{
   const game=calendarMatches.get(button.dataset.matchCalendar);
   if(!game)return;
@@ -388,7 +430,17 @@ function openHelp(){const kinds=prefs.group?['live','groups','calendar','standin
 $('#committee').onchange=()=>{exportSelection.clear();prefs.committee=$('#committee').value;prefs.group='';prefs.championship='';groups=[];teamFilter='';calendarMonth='';selectedCalendarDay='';savePrefs();load()};$('#championship').onchange=()=>{prefs.championship=$('#championship').value;prefs.group='';teamFilter='';calendarMonth='';selectedCalendarDay='';updateGroups();savePrefs();if(tab==='calendar')render();else load()};$('#group').onchange=()=>{prefs.group=$('#group').value;teamFilter='';calendarMonth='';selectedCalendarDay='';updateGroups();savePrefs();if(tab==='calendar')render();else load()};
 $('#refresh').onclick=load;$('#info').onclick=openHelp;$('#search').oninput=ev=>{query=ev.target.value.toLocaleLowerCase('it').trim();render()};$('#date').value=date;$('#date').onchange=ev=>{date=ev.target.value||localDate();$('#date').value=date;render()};$('#today-button').onclick=()=>{date=localDate();$('#date').value=date;render()};
 for(const [id,step] of [['day-prev',-1],['day-next',1]])$('#'+id).onclick=()=>{const d=new Date(date+'T12:00:00');d.setDate(d.getDate()+step);date=localDate(d);$('#date').value=date;render()};
-$('nav').onclick=event=>{const button=event.target.closest('[data-tab]');if(button)switchTab(button.dataset.tab)};
+function openChampionshipView(view){
+ Object.assign(prefs,{committee:view.committee,championship:view.championship,group:view.group});
+ $('#committee').value=view.committee;groups=[];teamFilter='';calendarMonth='';selectedCalendarDay='';calendarView='list';dateScope='all';write('vl-date-scope',dateScope);savePrefs();switchTab('calendar');
+}
+$('nav').onclick=event=>{
+ const edit=event.target.closest('[data-edit-championship]');
+ if(edit){const view=prefs.views.find(item=>item.id===edit.dataset.editChampionship);if(view)editCustomView(view);return}
+ const shortcut=event.target.closest('[data-open-championship]');
+ if(shortcut){const view=prefs.views.find(item=>item.id===shortcut.dataset.openChampionship);if(view)openChampionshipView(view);return}
+ const button=event.target.closest('[data-tab]');if(button)switchTab(button.dataset.tab)
+};
 for(const b of document.querySelectorAll('[data-filter]'))b.onclick=()=>{filter=b.dataset.filter;document.querySelectorAll('[data-filter]').forEach(x=>x.classList.toggle('active',x===b));render()};
 $('#import').onchange=async ev=>{const file=ev.target.files[0];if(!file)return;try{if(file.size>8*1024*1024)throw new Error('Il file supera il limite di 8 MB.');if(!prefs.committee)throw new Error('Seleziona prima il comitato.');const json=JSON.parse(await file.text());const kind=classify(json);const d=payload(json);const cid=d?.['commettee-id']||d?.commettees?.['my-commettee']?.id;if(cid&&String(cid)!==prefs.committee)throw new Error('Il file appartiene a un altro comitato. Seleziona il comitato corretto prima di importare.');if(kind==='calendar'||kind==='standings'){const id=String(d.id||prefs.group||'');if(!/^\d+$/.test(id))throw new Error('Seleziona il girone prima di importare questo file.');prefs.group=id;const saved=read(cacheKey('groups'),null)?.json?.data||[];if(!saved.some(g=>String(g.id)===id)){saved.push({type:'Calendar',id,title:d.title||d.descrizione||`Girone ${id}`});write(cacheKey('groups'),{json:{data:saved},at:Date.now(),source:'import'})}}
  const rec={json,at:Date.now(),source:'import'};if(!write(cacheKey(kind),rec))throw new Error('Memoria locale insufficiente.');savePrefs();$('#import-status').textContent='Dati importati e salvati sul dispositivo.';if(kind==='groups'){groups=json.data;updateGroups();if(!prefs.group&&groups[0]){prefs.group=String(groups[0].id);savePrefs()}switchTab('calendar')}else{switchTab(kind==='live'?'calendar':kind)}$('#help').close();}catch(err){$('#import-status').textContent=err.message}finally{ev.target.value=''}};
@@ -415,7 +467,7 @@ function updateExportSelection(){
  const inputs=[...document.querySelectorAll('#results [data-select-export]')];
  $('#selection-tools').hidden=!inputs.length;
  const count=exportSelection.size;
- $('#save-custom-view').hidden=tab!=='favorites';
+ $('#save-custom-view').hidden=!count;
  $('#save-custom-view').disabled=!count;
  $('#selection-count').textContent=`${count} ${count===1?'selezionata':'selezionate'}`;
  $('#selection-export').hidden=!count;

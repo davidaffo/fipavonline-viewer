@@ -103,6 +103,10 @@ Da **Preferiti**, selezionare le checkbox di squadre o società e premere **Salv
 
 Se si esportano almeno due società in Excel, il flag **Includi un foglio unico per tutte le società selezionate** aggiunge un riepilogo generale con campionato e girone, ordinato per data e senza gare duplicate. È indipendente dal flag per i riepiloghi delle singole società e funziona anche nello ZIP come Excel aggiuntivo.
 
+Si può creare una vista anche direttamente da una partita: nel menu **Crea vista** scegliere il girone, una squadra o una società e confermare il nome. Il pulsante **Salva come vista** usa la squadra o il girone selezionato nel calendario, il girone della classifica oppure il profilo squadra o società aperto. Nelle liste di società e squadre, selezionare una o più voci e usare lo stesso pulsante per salvarle insieme.
+
+Per salvare un campionato, scegliere **Crea nuova vista**, selezionare **Campionato e girone** e indicare comitato, campionato e girone. Il collegamento nel menu apre il calendario con questi filtri già impostati; passando a **Classifiche** si ritrova lo stesso girone. Il pulsante con i tre puntini accanto al collegamento permette di modificarlo o eliminarlo.
+
 Il pulsante **Crea nuova vista** nel menu principale apre lo stesso editor anche senza preferiti: scegliere un comitato, cercare società o squadre e spuntare le voci da includere. Le scelte restano selezionate cambiando comitato. Anche **Modifica vista** permette di aggiungere voci non preferite. Viste e preferiti rimangono in `localStorage` nel browser; non vengono scritti nel repository o su un backend.
 
 Nel foglio unificato di più società, la prima colonna **Società** indica solo le società selezionate coinvolte in ciascuna partita. Se due società selezionate si incontrano, entrambe compaiono nella stessa cella e la gara rimane su una sola riga. Seguono Campionato e Girone; Società casa e Società ospite restano colonne opzionali.

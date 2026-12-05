@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { customView, viewItems, viewCatalog } from '../src/custom-views.js';
+import { customView, championshipView, viewItems, viewCatalog } from '../src/custom-views.js';
 import { favoriteCommittees, favoriteMatches } from '../src/favorite-view.js';
 
 const team={type:'team',id:'1',committee:'03008',title:'Squadra uno'};
@@ -42,4 +42,12 @@ test('catalogo viste: tutte le squadre e società disponibili, con categoria e c
  assert.deepEqual(catalog.filter(item=>item.type==='team'&&item.id==='a').map(item=>item.committee),['03008','03000']);
  assert.equal(catalog.find(item=>item.type==='team').contexts[0].label,'U19F · Gir. A');
  assert.deepEqual(viewCatalog([]),[]);
+});
+
+
+test('vista campionato conserva comitato e filtri e richiede un girone',()=>{
+ const view=championshipView('  Under 19  ','03008','name:Under 19','123','id');
+ assert.deepEqual(JSON.parse(JSON.stringify(view)),{id:'id',title:'Under 19',kind:'championship',committee:'03008',championship:'name:Under 19',group:'123',items:[]});
+ assert.throws(()=>championshipView('Vista','03008','name:Under 19',''),/girone/);
+ assert.throws(()=>championshipView('Vista','','name:Under 19','123'),/comitato/);
 });
