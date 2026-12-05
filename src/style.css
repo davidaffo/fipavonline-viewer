@@ -152,3 +152,4 @@ button.action-delete{color:var(--delete);background:var(--delete-soft);border-co
 @media(max-width:640px){.championship-shortcut .shortcut-edit{min-width:28px;padding:2px}.championship-shortcut>button:first-child{min-width:48px}}
 
 .match-view-choice{display:flex;align-items:center;gap:8px}.match-view-choice select{width:auto;max-width:260px;min-height:40px}.match-calendar{flex-wrap:wrap;gap:8px}.match-view-choice select,.view-name input{font-size:13px}.view-name input{padding:8px 10px;width:100%}
+.team-open{border:0;background:transparent;color:inherit;cursor:pointer;font:inherit;padding:0;text-align:inherit}.team-open:hover strong,.team-open:hover span{text-decoration:underline}.match-team-open{display:flex;flex-direction:column;align-items:center;gap:7px;min-width:0;max-width:100%}.standing-team-open{display:flex;align-items:center;gap:10px;flex:1;min-width:0}.standing-team-open span{overflow-wrap:anywhere}
