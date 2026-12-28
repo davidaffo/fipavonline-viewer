@@ -1,8 +1,8 @@
 {
-  "startedAt": 1798369811658,
-  "finishedAt": 1798369849758,
+  "startedAt": 1798463274490,
+  "finishedAt": 1798463332281,
   "status": "success",
-  "saved": 152,
+  "saved": 172,
   "results": [
     {
       "committee": "03000",
@@ -13,7 +13,7 @@
     {
       "committee": "03008",
       "title": "C.T. LIGURIA CENTRO",
-      "saved": 46,
+      "saved": 66,
       "failures": []
     },
     {
